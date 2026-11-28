@@ -50,7 +50,7 @@ int main(int argc,char **argv)
    QApplication app(argc,argv); app.setOrganizationName("GMATTests"); app.setApplicationName("SatelliteImport");
    TestSettings settings;
    try {
-      require(argc==2,"Supply a startup file");
+      require(argc==2 || (argc==3 && QString(argv[2])=="MultipleKvnRecords"),"Supply a startup file");
       require(GmatStringUtil::NumberOfScientificNotation("1e")==0 &&
               GmatStringUtil::NumberOfScientificNotation("5e1.tle")==0 &&
               GmatStringUtil::NumberOfScientificNotation("1e+7")==1,
@@ -70,6 +70,19 @@ int main(int argc,char **argv)
          {"BSTAR",.000028098},{"MEAN_MOTION_DOT",.00000023},{"MEAN_MOTION_DDOT",0}};
       const auto tleData=parseSatelliteElements(tle).front();
       const auto ommData=parseSatelliteElements(QJsonDocument(QJsonArray{fields}).toJson()).front();
+      if (argc == 3) {
+         QByteArray another = ommData.elements;
+         another.replace("NORAD_CAT_ID = 5", "NORAD_CAT_ID = 42");
+         const auto records = parseSatelliteElements(ommData.elements + another);
+         require(records.size()==2 && records[0].catalogId=="5" && records[1].catalogId=="42",
+               "Multi-record KVN import lost a satellite");
+         another.remove(another.indexOf("NORAD_CAT_ID"), QByteArray("NORAD_CAT_ID = 42\n").size());
+         bool rejected=false;
+         try { parseSatelliteElements(ommData.elements + another); }
+         catch (const std::runtime_error &) { rejected=true; }
+         require(rejected,"Incomplete OMM inherited the preceding catalog ID");
+         return 0;
+      }
       write(scratch.filePath("input.tle"),tleData.elements); write(scratch.filePath("input.omm"),ommData.elements);
       TLEReader tleReader(scratch.filePath("input.tle").toStdString()),ommReader(scratch.filePath("input.omm").toStdString());
       auto nativeTle=tleReader.GetTLEData("00005"),nativeOmm=ommReader.GetTLEData("5");

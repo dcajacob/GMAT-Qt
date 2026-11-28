@@ -73,6 +73,24 @@ public:
       CreateInterpolator();
    }
    Interpolator &samples() { return *interpolator; }
+   void checkFractionalGrid(int direction)
+   {
+      const double start = 30000.0 * 86400.0;
+      useFixedStepSize = true;
+      stepSizeInSecs = 0.1;
+      currPropDirection = direction;
+      initialEpochA1Mjd = std::min(start, start + direction * 3600.0) / 86400.0;
+      finalEpochA1Mjd = std::max(start, start + direction * 3600.0) / 86400.0;
+      double previous = start;
+      for (int i = 0; i <= 36000; ++i) {
+         const double sample = start + direction * i / 10.0;
+         QueueOemWindow(sample, previous, i == 0);
+         require(epochsOnWaiting.size() == 1 && std::abs(epochsOnWaiting.front() - sample) <= 1e-6,
+               "Fractional OEM grid lost alignment with its segment origin");
+         epochsOnWaiting.clear();
+         previous = sample;
+      }
+   }
    int supported(int count) { return GetSupportedInterpolationOrder(count); }
 };
 
@@ -159,6 +177,12 @@ int main(int argc, char **argv)
    app.setOrganizationName("GMATTests");
    app.setApplicationName("OemHermite");
    try {
+      if (argc == 2 && QString(argv[1]) == "FractionalGrid") {
+         WriterProbe probe("Hermite", 7);
+         probe.checkFractionalGrid(1);
+         probe.checkFractionalGrid(-1);
+         return 0;
+      }
       require(argc==4 && acceptanceWidgetPlatform(), "Expected startup, original fixture and case");
       nativeChecks();
       const QString startup=QFileInfo(argv[1]).absoluteFilePath(), key=argv[3];

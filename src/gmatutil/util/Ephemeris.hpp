@@ -125,6 +125,9 @@ protected:
    bool warnInterpolationDegradation;
    /// Flag to toggle between Lagrange and Hermite interpolation
    bool useHermite;
+
+private:
+   Rvector6 InterpolateAt(const GmatTime &epoch, bool roundedClock);
 };
 
 #endif /* Ephemeris_hpp */

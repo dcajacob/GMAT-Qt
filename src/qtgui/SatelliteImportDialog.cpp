@@ -409,12 +409,22 @@ void SatelliteImportDialog::showRecords(const QByteArray &bytes,bool historical)
    } catch (const std::exception &error) { status->setText(QString::fromUtf8(error.what())); }
 }
 
+bool SatelliteImportDialog::loadCachedCatalog(const QUrl &url, const QDate &historyEnd)
+{
+   QFile cached(cacheFile(url));
+   const auto saved = QFileInfo(cached).lastModified().toUTC();
+   if (!saved.isValid()) return false;
+   // Only a response fetched after the entire UTC interval closed is archival.
+   const bool closed = historyEnd.isValid() && saved.date() > historyEnd;
+   const auto age = saved.secsTo(QDateTime::currentDateTimeUtc());
+   if (age < 0 || (!closed && age >= 7200) || !cached.open(QIODevice::ReadOnly)) return false;
+   showRecords(cached.readAll(), historyEnd.isValid());
+   return true;
+}
+
 void SatelliteImportDialog::fetch(const QUrl &url,bool historical)
 {
-   const auto path=cacheFile(url); QFile cached(path);
-   if (QFileInfo(path).isFile() && (historical || QFileInfo(path).lastModified().secsTo(QDateTime::currentDateTime())<7200) && cached.open(QIODevice::ReadOnly)) {
-      search->setEnabled(true); showRecords(cached.readAll(),historical); return;
-   }
+   const auto path=cacheFile(url);
    if (historical && !reserveSpaceTrackRequest()) {
       search->setEnabled(true); status->setText("Space-Track's request limit has been reached. Try again later."); return;
    }
@@ -460,13 +470,15 @@ void SatelliteImportDialog::searchCatalog()
       QUrlQuery query;
       const bool designator=QRegularExpression("^\\d{4}-\\d{3}[A-Za-z]*$").match(text).hasMatch();
       query.addQueryItem(numeric ? "CATNR" : designator ? "INTDES" : "NAME",text); query.addQueryItem("FORMAT","JSON");
-      url.setQuery(query); fetch(url,false); return;
+      url.setQuery(query);
+      if (!loadCachedCatalog(url, QDate())) fetch(url,false);
+      return;
    }
    if (!numeric) { status->setText("Historical searches use a NORAD catalog number."); return; }
    const QUrl origin(settings.value("satellites/spaceTrackUrl","https://www.space-track.org").toString());
    const auto interval=date->date().addDays(-3).toString(Qt::ISODate)+"--"+date->date().addDays(1).toString(Qt::ISODate);
    const auto history=origin.resolved(QUrl("/basicspacedata/query/class/gp_history/NORAD_CAT_ID/"+text+"/EPOCH/"+interval+"/orderby/EPOCH%20desc/limit/100/format/json"));
-   if (QFileInfo::exists(cacheFile(history))) { fetch(history,true); return; }
+   if (loadCachedCatalog(history, date->date().addDays(1))) return;
    if (spaceTrackAuthenticated) { fetch(history,true); return; }
    if (accountCredentialsUsed && !officialSpaceTrackOrigin()) {
       password->clear();accountCredentialsUsed=false;

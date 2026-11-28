@@ -308,10 +308,15 @@ Rvector6 Ephemeris::InterpolatePoint(const GmatEpoch forEpoch)
       else if (forEpoch == span.segEnd)
          query = span.EndEpoch();
    }
-   return InterpolatePoint(query);
+   return InterpolateAt(query, true);
 }
 
 Rvector6 Ephemeris::InterpolatePoint(const GmatTime &forEpoch)
+{
+   return InterpolateAt(forEpoch, false);
+}
+
+Rvector6 Ephemeris::InterpolateAt(const GmatTime &forEpoch, bool roundedClock)
 {
    Rvector6 retval;
    Integer segNo = -1;
@@ -367,6 +372,10 @@ Rvector6 Ephemeris::InterpolatePoint(const GmatTime &forEpoch)
    if (!useHermite && order == 0)
    {
       const auto &points = theEphem[segNo].points;
+      // A Real sample timestamp identifies that record even when converting
+      // the rounded MJD back to GmatTime puts it just before the precise node.
+      if (roundedClock && forEpoch.GetMjd() == points[index].theEpoch)
+         return points[index].posvel;
       if (index > 0 && forEpoch < points[index].GetEpoch())
          --index;
       return points[index].posvel;

@@ -278,7 +278,9 @@ EphemWriterWithInterpolator::EphemWriterWithInterpolator(const EphemWriterWithIn
    checkForLargeTimeGap (ef.checkForLargeTimeGap),
    allowLowerOrder      (ef.allowLowerOrder),
    allowOrderReduction  (ef.allowOrderReduction),
-   timeTolerance        (ef.timeTolerance)
+   timeTolerance        (ef.timeTolerance),
+   oemGridOrigin        (ef.oemGridOrigin),
+   oemGridIndex         (ef.oemGridIndex)
 {
 }
 
@@ -311,6 +313,8 @@ EphemWriterWithInterpolator::operator=(const EphemWriterWithInterpolator& ef)
    allowLowerOrder      = ef.allowLowerOrder;
    allowOrderReduction  = ef.allowOrderReduction;
    timeTolerance        = ef.timeTolerance;
+   oemGridOrigin        = ef.oemGridOrigin;
+   oemGridIndex         = ef.oemGridIndex;
    return *this;
 }
 
@@ -763,14 +767,18 @@ bool EphemWriterWithInterpolator::QueueOemWindow(Real epoch, Real previous, bool
    const Real exit = exitMjd == -999.999 ? std::numeric_limits<Real>::infinity() :
          direction * exitMjd * GmatTimeConstants::SECS_PER_DAY;
    if (first)
-      nextReqEpochInSecs = direction * std::max(now, entry);
+   {
+      oemGridOrigin = std::max(now, entry);
+      oemGridIndex = 0;
+      nextReqEpochInSecs = direction * oemGridOrigin;
+   }
    if (useFixedStepSize)
    {
       Real next = direction * nextReqEpochInSecs;
       while (next <= now + timeTolerance && next <= exit + timeTolerance)
       {
          AddNextEpochToWrite(direction * next, "Adding bounded OEM grid sample");
-         const Real following = next + stepSizeInSecs;
+         const Real following = std::fma(static_cast<Real>(++oemGridIndex), stepSizeInSecs, oemGridOrigin);
          if (following <= next)
             throw SubscriberException("Ephemeris output step cannot advance its epoch.");
          next = following;

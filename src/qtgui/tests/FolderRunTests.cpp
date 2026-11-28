@@ -50,6 +50,35 @@ int main(int argc,char **argv)
       write(QDir(scripts).filePath("value.inc"),"Create Variable V;\nV = 9;\n");
       const QByteArray good="% source bytes stay exact α\n#Include 'value.inc'\nCreate Spacecraft NormalSat;\nNormalSat.OrbitColor = Red;\nCreate ForceModel NormalFM;\nNormalFM.PrimaryBodies = {};\nNormalFM.PointMasses = {Earth};\nCreate Propagator NormalProp;\nNormalProp.FM = NormalFM;\nNormalProp.InitialStepSize = 1;\nNormalProp.MaxStep = 1;\nCreate OrbitView NormalOrbit;\nNormalOrbit.Add = {NormalSat, Earth};\nCreate ReportFile R;\nR.Filename = 'GMATgood.txt';\nR.WriteHeaders = false;\nBeginMissionSequence;\nPropagate NormalProp(NormalSat) {NormalSat.ElapsedSecs = 10};\nV = V + 1;\nReport R V;\n";
       const auto a=QDir(scripts).filePath("A_good.script"),b=QDir(scripts).filePath("B_bad.script"),c=QDir(scripts).filePath("C_good.m");
+      if (argc == 3 && (QString(argv[2])=="LaterBaseline" || QString(argv[2])=="SummaryOem")) {
+         const bool compare = QString(argv[2])=="LaterBaseline";
+         const auto reference = QDir(baseline).filePath("REFlater.oem");
+         const auto destination = compare ? reference : QDir(output).filePath("FolderRunSummary.txt");
+         auto first = good;
+         first.replace("BeginMissionSequence;", "Create EphemerisFile E;\nE.Spacecraft = NormalSat;\n"
+               "E.FileFormat = CCSDS-OEM;\nE.Filename = '"+destination.toUtf8()+"';\nBeginMissionSequence;");
+         write(a,first);
+         if (compare) {
+            write(reference,"baseline sentinel\n");
+            write(b,QByteArray(good).replace("GMATgood.txt","GMATlater.oem"));
+         }
+         FolderRunOptions selected; selected.directory=scripts; selected.outputDirectory=output;
+         selected.compare=compare; selected.count=compare ? 2 : 1; selected.baselineDirectory=baseline;
+         selected.replacement="REF";
+         QMdiArea area; QtPlotReceiver views(&area); std::atomic_bool cancel=false;
+         const auto run=window.runFolderScripts(selected,views,cancel);
+         require(run.error.isEmpty() && run.items.size()==selected.count,"Folder fixture failed to run");
+         if (compare) {
+            require(run.items[0].category!="Completed" && run.items[0].details.contains("comparison baseline")
+                  && run.items[1].category=="Completed" && read(reference)=="baseline sentinel\n",
+                  "Earlier OEM destroyed a later report baseline");
+         } else {
+            require(run.items[0].category=="Completed" && run.summaryFile!=destination &&
+                  read(destination).contains("CCSDS_OEM_VERS") && read(run.summaryFile).contains("GMAT folder run"),
+                  "Folder summary replaced the OEM when comparison was disabled");
+         }
+         return 0;
+      }
       write(a,good); write(b,"Create Variable V;\nBeginMissionSequence;\nNoSuchCommand V;\n"); auto second=good; second.replace("GMATgood.txt","GMATsecond.txt"); write(c,second);
       write(QDir(scripts).filePath("function.m"),"% skip function\nfunction out = f(in)\nout = in;\n"); write(QDir(scripts).filePath("backup.script~"),good);
       require(folderRunScripts(scripts)==QStringList{a,b,c},"Folder scan ordering, functions or backup exclusion failed");

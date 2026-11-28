@@ -189,7 +189,19 @@ int main(int argc, char **argv)
       QTemporaryDir dir;
       check(dir.isValid(), "Cannot create temporary directory");
       const std::string name(argv[2]);
-      if (name == "Frames") frames(dir);
+      if (name == "RoundedInteriorSample") {
+         CCSDSEphemerisFile file;
+         const QString records = segment(0,30).replace("DEGREE = 1","DEGREE = 0");
+         check(file.OpenForRead(writeOem(dir,"interior",records),"TimePosVel"), "Cannot load sample grid");
+         const auto sample = instant(10);
+         check(file.InterpolatePoint(sample.GetMjd())[0] == 7010, "Rounded interior sample returned its predecessor");
+         auto before = sample;
+         before.SubtractSeconds(1e-9);
+         check(file.InterpolatePoint(before)[0] == 7000, "Precise query just before the sample snapped forward");
+         check(file.InterpolatePoint(std::nextafter(sample.GetMjd(), instant(0).GetMjd()))[0] == 7000,
+               "Query before interior sample returned a future state");
+      }
+      else if (name == "Frames") frames(dir);
       else if (name == "UsableInterval") usableInterval(dir);
       else if (name == "GapEndpoint") gapEndpoint(dir);
       else if (name == "LagrangeOrders") lagrangeOrders(dir);

@@ -71,6 +71,8 @@ protected:
    bool         allowOrderReduction;
    /// Time tolerance used for checking time difference
    Real         timeTolerance;
+   Real         oemGridOrigin = 0.0; // Directed seconds at the segment entry
+   unsigned long long oemGridIndex = 0;
    
    // Initialization
    void         InitializeData(bool saveEpochInfo = false);

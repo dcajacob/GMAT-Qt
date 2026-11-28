@@ -8,6 +8,7 @@
 #include <optional>
 
 class QComboBox;
+class QDate;
 class QDateEdit;
 class QLabel;
 class QLineEdit;
@@ -36,6 +37,7 @@ private:
    void updateReadiness();
    void searchCatalog();
    bool fillAccountCredentials();
+   bool loadCachedCatalog(const QUrl &url, const QDate &historyEnd);
    void fetch(const QUrl &url,bool historical);
    void loadFile();
    void suggestName();
