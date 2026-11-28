@@ -47,6 +47,15 @@ int main(int argc,char **argv)
       const auto left=files.filePath("baseline Δ.txt"),right=files.filePath("candidate ü.txt"),report=files.filePath("results.txt");
       std::atomic_bool cancel=false; FileCompareOptions options;
       auto check=[&] { return compareFiles({{left,right}},options,report,cancel); };
+      if (argc == 2 && QString(argv[1]) == "MalformedFirstCsv") {
+         options.mode = FileCompareMode::NumericColumns;
+         for (const auto &row : {QByteArray("1,,2"),QByteArray(" ,2"),QByteArray("1,")}) {
+            write(left,"Time,1,2\n"+row+"\n3,4\n"); write(right,"3,4\n");
+            const auto result = check();
+            require(result.errors == 1 && read(report).contains("line 2"), "Malformed first CSV row compared equal");
+         }
+         return 0;
+      }
       write(left,"\xef\xbb\xbf"+QString("café\r\n1 2\r\n").toUtf8()); write(right,QString("café\n1 2\n").toUtf8());
       auto result=check(); require(result.compared==1 && !result.different && !result.errors,"UTF-8/BOM/CRLF text comparison failed");
       write(right,QString("café\n1 2\nextra row\n").toUtf8()); result=check();

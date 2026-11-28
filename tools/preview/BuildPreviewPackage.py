@@ -84,9 +84,9 @@ def dependencies(target):
                 break
             except RuntimeError:
                 log = (LOGS / (name + '.log')).read_text(errors='replace')
-                if attempt == 3 or not re.search(r'error code 92|HTTP/2 framing', log):
+                if attempt == 3 or not re.search(r'curl operation failed with error code 35\b|error code 92\b|HTTP/2 framing', log):
                     raise
-                print('Retrying the dependency download after an HTTP/2 stream failure', flush=True)
+                print('Retrying the dependency download after a curl connection or stream failure', flush=True)
                 time.sleep(10)
         prefix = vcpkg / 'installed/x64-windows'
         toolkit = 'PC_Windows_VisualC_64bit'

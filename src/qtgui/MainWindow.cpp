@@ -2241,6 +2241,12 @@ FolderRunResult MainWindow::runFolderScripts(const FolderRunOptions &options,QtP
    bool built=false;
    try {
       QStringList baselines;
+      if (options.compare) {
+         // A later script or a mission-time rename can select any existing reference.
+         const QDir referenceDirectory(options.baselineDirectory);
+         for (const auto &file : referenceDirectory.entryInfoList(QDir::Files | QDir::Hidden))
+            baselines.append(file.absoluteFilePath());
+      }
       const auto rememberBaseline=[&](const QString &path) {
          const auto baseline=folderRunBaseline(options,path);
          if (!baselines.contains(baseline)) baselines.append(baseline);
@@ -2256,12 +2262,12 @@ FolderRunResult MainWindow::runFolderScripts(const FolderRunOptions &options,QtP
                if (sameFolderRunFile(path, baseline))
                   throw SubscriberException("Output would overwrite comparison baseline: " + baseline.toStdString());
          };
+         EphemerisFile::OutputPathValidator() = [&](const std::string &destination) {
+            const auto path = QString::fromStdString(destination);
+            if (options.compare) protectBaseline(path);
+            if (!item.ephemerisPaths.contains(path)) item.ephemerisPaths.append(path);
+         };
          if (options.compare) {
-            EphemerisFile::OutputPathValidator() = [&](const std::string &destination) {
-               const auto path = QString::fromStdString(destination);
-               protectBaseline(path);
-               if (!item.ephemerisPaths.contains(path)) item.ephemerisPaths.append(path);
-            };
             ReportFile::OutputPathValidator()=[&](const std::string &destination) {
                const QString path=QString::fromStdString(destination);
                if (!item.reservedReportPaths.contains(path)) item.reservedReportPaths.append(path);

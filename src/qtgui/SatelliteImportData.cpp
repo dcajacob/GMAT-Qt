@@ -103,7 +103,13 @@ QVector<SatelliteImportData> parseSatelliteElements(const QByteArray &data)
       QJsonObject object;
       for (const auto &line:data.split('\n')) {
          const auto separator=line.indexOf('=');
-         if (separator>0) object[QString::fromUtf8(line.left(separator)).trimmed()]=QString::fromUtf8(line.mid(separator+1)).trimmed();
+         if (separator<=0) continue;
+         const auto key = QString::fromUtf8(line.left(separator)).trimmed();
+         if (key == "CCSDS_OMM_VERS" && !object.isEmpty()) {
+            result.append(omm(object));
+            object = QJsonObject();
+         }
+         object[key] = QString::fromUtf8(line.mid(separator+1)).trimmed();
       }
       result.append(omm(object));
    } else {

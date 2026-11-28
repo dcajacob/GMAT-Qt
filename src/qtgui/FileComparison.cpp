@@ -66,7 +66,20 @@ bool dataLine(Lines &input,QString &line,RealArray &values,bool &started)
       finiteNumbers(input,line);
       const bool parsed=GmatFileUtil::GetRealColumns(line.toStdString(),values) && !values.empty();
       if (!parsed) {
-         if (!started) continue; // wx skips headers before the first data row.
+         if (!started) {
+            // Headers may include numeric column names. A CSV record whose
+            // first populated cell is numeric must parse, including its blanks.
+            if (!line.contains(',')) continue;
+            bool header = false;
+            for (const auto &field : line.split(',')) {
+               const auto cell = field.trimmed();
+               if (cell.isEmpty()) continue;
+               Real value;
+               header = !GmatStringUtil::ToReal(cell.toStdString(), value);
+               break;
+            }
+            if (header) continue;
+         }
          input.fail("Invalid numeric data row");
       }
       for (double value:values) if (!std::isfinite(value)) input.fail("Non-finite numeric data");

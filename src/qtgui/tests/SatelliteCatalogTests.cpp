@@ -3,6 +3,9 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDateEdit>
+#include <QCryptographicHash>
+#include <QStandardPaths>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -38,6 +41,7 @@ int main(int argc,char **argv)
          {"RA_OF_ASC_NODE",348.7242},{"ARG_OF_PERICENTER",331.7664},{"MEAN_ANOMALY",19.3264},
          {"BSTAR",.000028098},{"MEAN_MOTION_DOT",.00000023},{"MEAN_MOTION_DDOT",0}};
       const auto records=QJsonDocument(QJsonArray{record}).toJson(QJsonDocument::Compact);
+      QUrl lastHistory;
       int requests=0,logins=0,historyRequests=0,statusCode=200,delay=0;
       bool credentialEncoding=false,cookieReceived=false;
       QByteArray loginResponse="{\"Login\":\"Success\"}";
@@ -52,7 +56,7 @@ int main(int argc,char **argv)
             socket->setProperty("served",true); ++requests;
             const bool login=bytes.startsWith("POST /ajaxauth/login");
             if (login) { ++logins; credentialEncoding=bytes.contains("password=x%2B%26%3D%20y"); }
-            if (bytes.startsWith("GET /basicspacedata/")) { ++historyRequests; cookieReceived=bytes.contains("fixture=session"); }
+            if (bytes.startsWith("GET /basicspacedata/")) { lastHistory=QUrl::fromEncoded(base.toUtf8()+bytes.split(' ').value(1)); ++historyRequests; cookieReceived=bytes.contains("fixture=session"); }
             const auto body=login ? loginResponse : records;
             const QByteArray response="HTTP/1.1 "+QByteArray::number(statusCode)+" Result\r\nContent-Type: application/json\r\n"+
                (login ? QByteArray("Set-Cookie: fixture=session; Path=/\r\n") : QByteArray())+
@@ -72,6 +76,23 @@ int main(int argc,char **argv)
       auto *search=dialog.findChild<QPushButton *>("searchSatelliteCatalog");
       auto *results=dialog.findChild<QListWidget *>("satelliteCatalogResults");
       auto *source=dialog.findChild<QComboBox *>("satelliteCatalogSource");
+      if (argc == 2 && QString(argv[1]) == "HistoryExpiry") {
+         source->setCurrentIndex(1); query->setText("100123");
+         dialog.findChild<QDateEdit *>("satelliteHistoryDate")->setDate(QDateTime::currentDateTimeUtc().date());
+         dialog.findChild<QLineEdit *>("spaceTrackIdentity")->setText("test@example.invalid");
+         dialog.findChild<QLineEdit *>("spaceTrackPassword")->setText("test");
+         search->click();
+         require(QTest::qWaitFor([&] { return results->count()==1; },3000),"Initial history lookup failed");
+         const auto digest=QCryptographicHash::hash(lastHistory.toEncoded(),QCryptographicHash::Sha256).toHex();
+         QFile entry(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)+"/satellite-catalog/"+digest+".json");
+         require(entry.open(QIODevice::ReadWrite) &&
+               entry.setFileTime(QDateTime::currentDateTimeUtc().addSecs(-7201), QFileDevice::FileModificationTime),
+               "Cannot age history fixture");
+         entry.close(); search->click();
+         require(QTest::qWaitFor([&] { return historyRequests==2 && results->count()==1; },3000),
+               "Open history window reused an expired response");
+         return 0;
+      }
       query->setText("100123"); app.processEvents(); require(requests==0,"Typing downloaded catalog data");
       search->click(); require(QTest::qWaitFor([&] { return results->count()==1; },3000),"Latest catalog result was not displayed");
       require(dialog.selectedData().catalogId=="100123","Selected latest record differs");
