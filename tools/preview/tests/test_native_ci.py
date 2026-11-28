@@ -30,6 +30,23 @@ class NativeCiTests(unittest.TestCase):
                     for case in ElementTree.parse(root / 'junit.xml').iter('testcase')}
             self.assertEqual(rows, {'disabled': 'skipped', 'enabled': 'passed'})
 
+    def test_windows_download_retries_tls_handshake(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            logs = Path(temporary)
+            (logs / 'vcpkg-install-1.log').write_text(
+                'error: curl operation failed with error code 35 (SSL connect error).')
+            with (patch.dict(builder.os.environ, VCPKG_INSTALLATION_ROOT=temporary),
+                  patch.object(builder, 'LOGS', logs),
+                  patch.object(builder, 'run', side_effect=[None, None, RuntimeError(), None]) as run,
+                  patch.object(builder.time, 'sleep') as sleep,
+                  patch.object(builder, 'download', side_effect=InterruptedError)):
+                # Stop at the next dependency, after the successful vcpkg retry.
+                with self.assertRaises(InterruptedError):
+                    builder.dependencies('windows-x64')
+            self.assertEqual([call.args[1] for call in run.call_args_list[2:]],
+                             ['vcpkg-install-1', 'vcpkg-install-2'])
+            sleep.assert_called_once()
+
     def test_native_cache_key_tracks_build_recipe(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
