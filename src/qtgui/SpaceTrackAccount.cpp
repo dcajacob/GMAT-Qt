@@ -137,7 +137,28 @@ Reply nativeCredential(Action action,const QString &key,const QByteArray &data,J
 }
 }
 
-SpaceTrackAccount::SpaceTrackAccount(QString storageKey,QObject *parent) : QObject(parent),key(std::move(storageKey)) {}
+SpaceTrackAccount::SpaceTrackAccount(QString storageKey,QObject *parent) : QObject(parent),key(std::move(storageKey))
+{
+   if (auto *app=QCoreApplication::instance())
+      connect(app,&QCoreApplication::aboutToQuit,this,[this] { shutdown(); });
+}
+SpaceTrackAccount::~SpaceTrackAccount()
+{
+   shutdown();
+}
+void SpaceTrackAccount::shutdown()
+{
+   shuttingDown=true;
+   pending.clear();
+   if (cancelActive) cancelActive();
+   if (activeThread) {
+      QObject::disconnect(activeThread,nullptr,this,nullptr);
+      activeThread->wait(5000);
+      activeThread=nullptr;
+   }
+   cancelActive={};
+   running=false;
+}
 SpaceTrackAccount &SpaceTrackAccount::instance()
 {
    static auto *account=new SpaceTrackAccount("org.gmat.SpaceTrack",QCoreApplication::instance());
@@ -167,7 +188,7 @@ void SpaceTrackAccount::run(Operation operation,Credentials credentials,QObject 
 }
 void SpaceTrackAccount::startNext()
 {
-   if (running) return;
+   if (running || shuttingDown) return;
    while (!pending.empty() && !pending.front().context) pending.pop_front();
    if (pending.empty()) return;
    auto request=std::move(pending.front());
@@ -176,18 +197,23 @@ void SpaceTrackAccount::startNext()
    const auto operation=request.operation;
    const auto credentials=request.credentials;
    const auto action=operation==Operation::Read ? Action::Read : operation==Operation::Write ? Action::Write : Action::Remove;
-   const auto bytes=QJsonDocument(QJsonObject{{"identity",credentials.identity},{"password",credentials.password}}).toJson(QJsonDocument::Compact);
+   auto bytes=QJsonDocument(QJsonObject{{"identity",credentials.identity},{"password",credentials.password}}).toJson(QJsonDocument::Compact);
    auto job=std::make_shared<Job>();
-   auto *thread=QThread::create([job,action,key=key,bytes] {
-      try { job->reply=nativeCredential(action,key,bytes,*job); }
+   auto *thread=QThread::create([job,action,key=key,payload=std::move(bytes)]() mutable {
+      const auto wipe=qScopeGuard([&] {
+         if (!payload.isEmpty()) payload.fill('\0');
+      });
+      try { job->reply=nativeCredential(action,key,payload,*job); }
       catch (...) { job->reply.error="Credential storage could not complete the request."; }
    });
+   activeThread=thread;
+   cancelActive=[job] { job->cancel(); };
    auto *timeout=new QTimer(thread);timeout->setSingleShot(true);timeout->start(30000);
    connect(timeout,&QTimer::timeout,thread,[job] { job->cancel(); });
    connect(request.context,&QObject::destroyed,thread,[job] { job->cancel(); });
-   connect(QCoreApplication::instance(),&QCoreApplication::aboutToQuit,thread,[job] { job->cancel(); });
-   connect(thread,&QThread::finished,this,[this,job,request,timeout] {
+   connect(thread,&QThread::finished,this,[this,job,request,timeout,thread] {
       timeout->stop();
+      if (activeThread==thread) { activeThread=nullptr; cancelActive={}; }
       auto error=job->reply.error;
       {
          const std::lock_guard<std::mutex> lock(job->mutex);
@@ -204,8 +230,8 @@ void SpaceTrackAccount::startNext()
       }
       running=false;
       const QPointer<SpaceTrackAccount> guard(this);
-      if (request.context) request.complete(error);
-      if (guard) startNext();
+      if (request.context && !shuttingDown) request.complete(error);
+      if (guard && !shuttingDown) startNext();
    });
    connect(thread,&QThread::finished,thread,&QObject::deleteLater);
    thread->start();

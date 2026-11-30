@@ -8,9 +8,10 @@ import subprocess
 
 
 REPO = Path(__file__).resolve().parents[2]
-METADATA = Path(__file__).with_name('releases') / '0.1.0-alpha.4'
+VERSION = os.environ.get('PACKAGE_VERSION', '0.1.0-alpha.4')
+METADATA = Path(__file__).with_name('releases') / VERSION
 ROOT = REPO / 'build/publish-alpha'
-TAG = 'v0.1.0-alpha.4'
+TAG = 'v' + VERSION
 
 
 def gh(*arguments):
@@ -52,7 +53,7 @@ def main():
     assert repository == 'dcajacob/GMAT-Qt'
     receipt = json.loads((METADATA / 'release-receipt.json').read_text())
     source = receipt['source_commit']
-    assert receipt['status'] == 'passed' and receipt['version'] == '0.1.0-alpha.4'
+    assert receipt['status'] == 'passed' and receipt['version'] == VERSION
     assert {package['platform'] for package in receipt['platforms']} == {
         'linux-x86_64', 'windows-x64', 'macos-arm64', 'macos-x64'}
     assert len(receipt['platforms']) == 4
@@ -104,7 +105,7 @@ def main():
 
     if existing is None:
         gh('release', 'create', TAG, '--target', source, '--draft', '--prerelease',
-           '--title', 'GMAT Qt 0.1.0-alpha.4', '--notes-file', str(METADATA / 'RELEASE-NOTES.md'),
+           '--title', f'GMAT Qt {VERSION}', '--notes-file', str(METADATA / 'RELEASE-NOTES.md'),
            '--latest=false')
         existing = next(release for release in api(f'repos/{repository}/releases?per_page=100')
                         if release['tag_name'] == TAG)
@@ -127,7 +128,7 @@ def main():
     publication = ROOT / 'publish-request.json'
     publication.write_text(json.dumps({
         'draft': False, 'prerelease': True, 'make_latest': 'false',
-        'name': 'GMAT Qt 0.1.0-alpha.4',
+        'name': f'GMAT Qt {VERSION}',
         'body': (METADATA / 'RELEASE-NOTES.md').read_text()}))
     gh('api', '--method', 'PATCH', release_path, '--input', str(publication))
     release = api(release_path)

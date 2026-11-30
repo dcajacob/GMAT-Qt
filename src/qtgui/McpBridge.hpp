@@ -27,6 +27,7 @@ private:
    const void *document=nullptr;
    QJsonObject run;
    QJsonObject pending;
+   bool startPending=false;
    QJsonObject engineInfo;
    QString previousOutput;
    QString projectRoot;

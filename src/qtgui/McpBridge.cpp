@@ -106,7 +106,7 @@ QJsonObject field(GmatBase *object,const std::string &name) {
    return {{"name",QString::fromStdString(name)},{"type",QString::fromStdString(type)},{"text",text},{"value",value},{"typed",typed},{"unit",unit},{"read_only",readonly}};
 }
 }
-McpBridge::McpBridge(MainWindow &value,const QString &directory) : QObject(&value),window(value),root(QDir(directory).absolutePath())
+McpBridge::McpBridge(MainWindow &value,const QString &directory) : QObject(nullptr),window(value),root(QDir(directory).absolutePath())
 {
    QDir().mkpath(root);
    protect(root,true);
@@ -126,11 +126,12 @@ McpBridge::McpBridge(MainWindow &value,const QString &directory) : QObject(&valu
       while (auto *socket=server.nextPendingConnection()) {
          socket->setReadBufferSize(1024*1024+1);
          connect(socket,&QTcpSocket::readyRead,this,[this,socket] {
-            if (socket->bytesAvailable()>1024*1024) { socket->abort();return; }
+            if (socket->bytesAvailable()>1024*1024 && !socket->canReadLine()) { socket->abort();return; }
             while (socket->canReadLine()) {
                QJsonObject reply;
                try {
-                  const auto bytes=socket->readLine(1024*1024+1);
+                  const auto bytes=socket->readLine(1024*1024+2);
+                  if (bytes.size()>1024*1024 || !bytes.endsWith('\n')) { socket->abort();return; }
                   QJsonParseError error;const auto parsed=QJsonDocument::fromJson(bytes,&error);
                   if (error.error!=QJsonParseError::NoError || !parsed.isObject()) throw std::runtime_error("INVALID_REQUEST");
                   const auto request=parsed.object();
@@ -176,7 +177,7 @@ void McpBridge::guard(const QJsonObject &args,bool version)
 {
    const auto current=state();
    if (args.value("document_id")!=current.value("document_id")) throw std::runtime_error("DOCUMENT_CHANGED");
-   if (window.running) throw std::runtime_error("SESSION_BUSY");
+   if (window.running || startPending) throw std::runtime_error("SESSION_BUSY");
    if (version && args.value("expected_version")!=current.value("model_version")) throw std::runtime_error("STALE_VERSION");
 }
 QJsonObject McpBridge::dispatch(const QJsonObject &request,QTcpSocket *socket)
@@ -215,8 +216,10 @@ QJsonObject McpBridge::dispatch(const QJsonObject &request,QTcpSocket *socket)
    if (op=="start_run") {
       if (window.editor->toPlainText()!=window.builtScript || !window.modelValid) throw std::runtime_error("UNBUILT_EDITOR");
       pending=a;
+      startPending=true;
       QTimer::singleShot(0,this,[this] {
          const auto result=window.runMission();
+         startPending=false;
          if (!pending.isEmpty()) { run=pending;run["status"]="failed";run["native_status"]=-9;pending={}; }
          (void)result;
       });
@@ -252,8 +255,14 @@ QJsonObject McpBridge::dispatch(const QJsonObject &request,QTcpSocket *socket)
 }
 void McpBridge::missionStarted()
 {
-   run=pending;pending={};
-   if(run.isEmpty()) run={{"run_id",QUuid::createUuid().toString(QUuid::Id128)},{"owner","desktop"},{"directory",root+"/runs/"+QUuid::createUuid().toString(QUuid::Id128)}};
+   const bool fromMcp=!pending.isEmpty();
+   run=pending;pending={};startPending=false;
+   if (run.value("run_id").toString().trimmed().isEmpty())
+      run["run_id"]=QUuid::createUuid().toString(QUuid::Id128);
+   if (run.value("owner").toString().trimmed().isEmpty())
+      run["owner"]=fromMcp ? "mcp" : "desktop";
+   if (run.value("directory").toString().trimmed().isEmpty())
+      run["directory"]=root+"/runs/"+run.value("run_id").toString();
    run["status"]="running";run["started_at"]=stamp();run["model_version"]=state()["model_version"];
    const auto directory=run.value("directory").toString();QDir().mkpath(directory+"/output");
    save(directory+"/mission.script",window.builtScript.toUtf8());

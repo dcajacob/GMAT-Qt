@@ -158,8 +158,13 @@ SatelliteImportDialog::SatelliteImportDialog(const QStringList &frames,const QSt
    status=new QLabel(this); status->setObjectName("satelliteImportStatus"); status->setWordWrap(true); layout->addWidget(status);
    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Cancel,this); importButton=buttons->addButton("Import satellite",QDialogButtonBox::AcceptRole);
    importButton->setObjectName("importSatellite"); layout->addWidget(buttons);
-   auto sourceChanged=[this,catalogForm] {
+   auto abortPending=[this] {
+      if (auto *stale=activeRequest.data()) { activeRequest=nullptr; stale->abort(); }
+      search->setEnabled(true);
+   };
+   auto sourceChanged=[this,catalogForm,abortPending] {
       ++requestGeneration;
+      abortPending();
       const bool history=source->currentIndex()==1;
       for (auto *field:{static_cast<QWidget *>(date),static_cast<QWidget *>(identity),static_cast<QWidget *>(password)}) {
          field->setVisible(history); if (auto *label=catalogForm->labelForField(field)) label->setVisible(history);
@@ -176,7 +181,7 @@ SatelliteImportDialog::SatelliteImportDialog(const QStringList &frames,const QSt
       }
    };
    connect(source,&QComboBox::currentIndexChanged,this,[sourceChanged] { sourceChanged(); }); sourceChanged();
-   auto invalidate=[this] { ++requestGeneration; catalogRecords.clear(); catalogResults->clear(); status->clear(); };
+   auto invalidate=[this,abortPending] { ++requestGeneration; abortPending(); catalogRecords.clear(); catalogResults->clear(); status->clear(); };
    connect(query,&QLineEdit::textChanged,this,invalidate);
    connect(date,&QDateEdit::dateChanged,this,invalidate);
    connect(identity,&QLineEdit::textChanged,this,[this] { spaceTrackAuthenticated=false; });
@@ -432,8 +437,10 @@ void SatelliteImportDialog::fetch(const QUrl &url,bool historical)
    activeRequest=network->get(request(url)); auto *reply=activeRequest.data();
    const auto generation=requestGeneration;
    connect(reply,&QNetworkReply::finished,this,[this,reply,path,historical,generation] {
-      reply->deleteLater(); activeRequest=nullptr; search->setEnabled(true);
+      reply->deleteLater();
+      if (activeRequest==reply) activeRequest=nullptr;
       if (generation!=requestGeneration) return;
+      search->setEnabled(true);
       const auto error=responseError(reply); if (!error.isEmpty()) {
          if (historical && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()==401) spaceTrackAuthenticated=false;
          status->setText(error); return;
@@ -503,8 +510,10 @@ void SatelliteImportDialog::searchCatalog()
    activeRequest=network->post(message,credentials); auto *reply=activeRequest.data();
    const auto generation=requestGeneration;
    connect(reply,&QNetworkReply::finished,this,[this,reply,history,generation] {
-      reply->deleteLater(); activeRequest=nullptr; password->clear();
-      if (generation!=requestGeneration) { search->setEnabled(true); return; }
+      reply->deleteLater();
+      if (activeRequest==reply) activeRequest=nullptr;
+      if (generation!=requestGeneration) return;
+      password->clear();
       const auto error=responseError(reply);
       const auto response=QJsonDocument::fromJson(reply->readAll()).object();
       const auto loginStatus=response.value("Login").toString();

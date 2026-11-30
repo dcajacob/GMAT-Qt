@@ -81,3 +81,10 @@ __pycache__
 
 # Optional separately distributed binary optimizer; license and source stay external.
 /application/plugins/thinksys/vf13ad/
+
+# Local developer presets and runtime snapshots.
+/CMakeUserPresets.json
+/qt-runtime-snapshot.json
+/.agents/
+/.aws/
+/.codex/
