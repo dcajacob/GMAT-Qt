@@ -67,6 +67,34 @@ int main(int argc,char **argv)
       auto pending=ask("build",{{"document_id",doc},{"expected_version",state["model_version"]}});
       require(!pending["ok"].toBool() && pending["error"].toObject()["code"]=="PENDING_PANEL_CHANGES","Pending panel edit ignored");
       delete panelWindow;
+      // Starting a run without an explicit directory must allocate a run folder
+      // under the bridge root and reject concurrent mutations before the timer fires.
+      // Pipeline two start_run frames back-to-back so the second is dispatched
+      // before the deferred 0ms timer starts execution.
+      const auto runArgs=QJsonObject{{"document_id",doc},{"expected_version",state["model_version"]}};
+      const auto startFrame=QJsonDocument(QJsonObject{{"token",record["token"].toString()},{"operation","start_run"},{"arguments",runArgs}}).toJson(QJsonDocument::Compact)+'\n';
+      socket.write(startFrame+startFrame);socket.flush();
+      const auto readReply=[&] {
+         QElapsedTimer timer;timer.start();
+         while(!socket.canReadLine() && timer.elapsed()<5000) {QCoreApplication::processEvents();QThread::msleep(1);}
+         require(socket.canReadLine(),"Bridge reply timed out");return QJsonDocument::fromJson(socket.readLine()).object();
+      };
+      const auto started=readReply();
+      const auto duplicateStart=readReply();
+      require(started["ok"].toBool() && started["result"].toObject()["accepted"].toBool(),"start_run without directory was rejected");
+      require(!duplicateStart["ok"].toBool() && duplicateStart["error"].toObject()["code"]=="SESSION_BUSY","Concurrent start_run was not blocked while start was pending");
+      QElapsedTimer runTimer;runTimer.start();
+      QJsonObject runState;
+      while (runTimer.elapsed()<15000) {
+         QCoreApplication::processEvents();
+         runState=ask("state")["result"].toObject()["run"].toObject();
+         if (runState["status"].toString()=="succeeded" || runState["status"].toString()=="failed") break;
+         QThread::msleep(5);
+      }
+      require(runState["status"].toString()=="succeeded","MCP start_run without explicit directory did not succeed");
+      require(runState["owner"].toString()=="mcp" && runState["directory"].toString().startsWith(temp.filePath("desktops")+"/runs/"),
+         "MCP start_run did not allocate a scoped run directory");
+      require(QFileInfo::exists(runState["directory"].toString()+"/desktop-run.json"),"MCP run summary artifact missing");
       const auto second=temp.filePath("second.script");require(QFile::copy(QFileInfo(argv[2]).absoluteFilePath(),second),"Second script unavailable");
       require(window.openScriptDocument(second),"Second document failed");
       auto *activate=window.findChild<QAction *>("activateScriptDocument");require(activate,"Activation action absent");activate->trigger();

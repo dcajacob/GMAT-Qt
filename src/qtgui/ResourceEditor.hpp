@@ -6,8 +6,10 @@
 #include <functional>
 #include <QMdiSubWindow>
 class GmatBase;
+class QComboBox;
 class QTableWidget;
 class QLabel;
+class QVBoxLayout;
 class ResourceEditor final : public EditablePanel
 {
 public:
@@ -21,6 +23,11 @@ public:
    bool hasUnappliedInput() const override { return !applied && (applyDirty || hasChanges()); }
    void discardChanges() override { applied = true; }
 private:
+   static QString comboValue(const QComboBox *combo);
+   void buildScalarEditor(GmatBase &object, Apply apply, QVBoxLayout *layout, bool applyUnchanged, bool creation);
+   void addCoordinateAxesButton(GmatBase &object, QVBoxLayout *layout);
+   void addSpecializedTopControls(GmatBase &object, QVBoxLayout *layout, const QString &script, bool thruster, bool impulsive);
+   void addSpecializedPostTableControls(GmatBase &object, QVBoxLayout *layout);
    void reportStatus(const QString &message);
    void refreshCoordinateAxisFields(const QString &type);
    void trackApplyState(bool allowUnchanged);

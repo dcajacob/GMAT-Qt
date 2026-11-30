@@ -65,20 +65,22 @@ GMAT MCP quick start
 --------------------
 
 Install the GMAT MCP 0.4.0rc1 release bundle from
-https://github.com/dcajacob/GMAT-mcp/releases/tag/v0.4.0rc1 using CPython 3.12.
+https://github.com/dcajacob/GMAT-mcp/releases/tag/v0.4.0rc1 using any supported
+CPython 3.12–3.15 interpreter (the commands below use Python 3.15; substitute
+3.12, 3.13 or 3.14 if using another supported version).
 The bundle's installer creates a virtual environment and verifies its
 dependency hashes.
 
 .. code-block:: shell
 
-    python3.12 /path/to/gmat-mcp-0.4.0rc1/install.py --destination /path/to/mcp-env
-    /path/to/mcp-env/bin/gmat-mcp init --root /path/to/GMAT-Qt --python /path/to/python3.12 --output profiles.toml
+    python3.15 /path/to/gmat-mcp-0.4.0rc1/install.py --destination /path/to/mcp-env
+    /path/to/mcp-env/bin/gmat-mcp init --root /path/to/GMAT-Qt --python /path/to/python3.15 --output profiles.toml
     /path/to/mcp-env/bin/gmat-mcp --config profiles.toml doctor
     /path/to/GMAT-Qt/run-gmat --mcp-bridge /path/to/mission.script
     /path/to/mcp-env/bin/gmat-mcp --config profiles.toml serve
 
-On Windows, use ``py -3.12`` for the installer, ``mcp-env\Scripts\gmat-mcp.exe``
-for the MCP commands, the full path to the matching Python 3.12 executable
+On Windows, use ``py -3.15`` for the installer, ``mcp-env\Scripts\gmat-mcp.exe``
+for the MCP commands, the full path to the matching Python 3.12–3.15 executable
 for ``--python``, and ``GMAT-Qt\bin\GmatQt.exe --mcp-bridge`` for the GUI.
 On macOS, pass ``GMAT-Qt.app`` as the installation root and launch
 ``GMAT-Qt.app/Contents/MacOS/GmatQt --mcp-bridge``. Keep the adjacent startup

@@ -4,36 +4,26 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - '.github/workflows/shared-suite.yml'
+      - 'CMakeLists.txt'
+      - 'src/qtgui/**'
+      - 'src/base/**'
+      - 'src/gmatutil/**'
+      - 'plugins/**'
       - 'tools/preview/SharedSuite.json'
       - 'tools/preview/RunSharedSuite.py'
       - 'tools/preview/BuildPreviewPackage.py'
-      - 'CMakeLists.txt'
-      - 'src/qtgui/CMakeLists.txt'
-      - 'src/qtgui/MainWindow.*'
-      - 'src/qtgui/ResourceEditor.*'
-      - 'src/qtgui/ResourceForm.*'
-      - 'src/qtgui/SatelliteImport*'
-      - 'src/qtgui/SatelliteElementsPanel.*'
-      - 'src/qtgui/SpaceTrackAccount*'
-      - 'src/qtgui/PropagationGroupsDialog.*'
-      - 'src/qtgui/tests/Satellite*'
-      - 'src/qtgui/tests/RunTest.py'
-      - 'src/qtgui/tests/AcceptanceRuntime.py'
-      - 'src/qtgui/tests/TestSettings.hpp'
-      - 'plugins/TLEPropagatorPlugin/src/**'
-      - 'plugins/EphemPropagatorPlugin/src/base/propagator/**'
-      - 'src/gmatutil/util/CCSDSEM*'
-      - 'src/gmatutil/util/CCSDSEphemerisFile.*'
-      - 'src/gmatutil/util/CCSDSOEMReader.*'
-      - 'src/gmatutil/util/CCSDSOEMSegment.*'
-      - 'src/gmatutil/util/Ephemeris.*'
-      - 'src/gmatutil/util/STKEphemerisFile.*'
+      - '.github/workflows/shared-suite.yml'
   push:
-    branches: ['codex/alpha-0.1.0']
+    branches: ['main']
     paths:
+      - 'CMakeLists.txt'
+      - 'src/qtgui/**'
+      - 'src/base/**'
+      - 'src/gmatutil/**'
+      - 'plugins/**'
       - 'tools/preview/SharedSuite.json'
       - 'tools/preview/RunSharedSuite.py'
+      - 'tools/preview/BuildPreviewPackage.py'
       - '.github/workflows/shared-suite.yml'
   workflow_dispatch:
     inputs:
@@ -103,7 +93,7 @@ jobs:
           SHARED_CASES: >-
             ${{ github.event_name == 'pull_request' &&
             'QtGui.SatelliteImport,QtGui.SatelliteCatalog,QtGui.SatelliteWorkflow.assignments,QtGui.SatelliteWorkflow.epoch-guard,QtGui.SatelliteWorkflow.elements' ||
-            inputs.cases || 'QtGui.GroundTrackLayout,QtGui.GroundTrackRegionZoom,QtGui.GroundMapOverlays' }}
+            inputs.cases || '' }}
         run: python tools/preview/RunSharedSuite.py --platform ${{ matrix.platform }}
       - name: Preserve results and diagnostics
         if: always()

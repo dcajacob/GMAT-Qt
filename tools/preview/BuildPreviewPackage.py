@@ -24,14 +24,24 @@ DEPS = ROOT / 'deps'
 BUILD_JOBS = str(max(1, min(4, os.cpu_count() or 2)))
 PACKAGE_VERSION = None
 PYTHON_API = False
+SUPPORTED_PYTHON_VERSIONS = ('3.12', '3.13', '3.14', '3.15')
+PYTHON_VERSION = '3.12'
 
 
-def build_flavor(python_api=False):
-    return 'api-py312-v2' if python_api else 'desktop-v1'
+def python_version_tag(python_version='3.12'):
+    if python_version not in SUPPORTED_PYTHON_VERSIONS:
+        raise RuntimeError(
+            f'Unsupported Python version {python_version!r}; expected one of {", ".join(SUPPORTED_PYTHON_VERSIONS)}'
+        )
+    return python_version.replace('.', '')
 
 
-def native_filename(target, python_api=False):
-    suffix = build_flavor(True) + '-' if python_api else ''
+def build_flavor(python_api=False, python_version='3.12'):
+    return f'api-py{python_version_tag(python_version)}-v2' if python_api else 'desktop-v1'
+
+
+def native_filename(target, python_api=False, python_version='3.12'):
+    suffix = build_flavor(True, python_version) + '-' if python_api else ''
     return 'native-inputs-' + suffix + target + '.tar.gz'
 
 
@@ -57,10 +67,39 @@ def run(command, name, *, env=None, cwd=None):
         raise RuntimeError(f'{name} failed with exit {code}')
 
 
-def download(url, target):
+PINNED_DEPENDENCY_SHA256 = {
+    'https://naif.jpl.nasa.gov/pub/naif/toolkit/C/PC_Linux_GCC_64bit/packages/cspice.tar.Z':
+        '60a95b51a6472f1afe7e40d77ebdee43c12bb5b8823676ccc74692ddfede06ce',
+    'https://naif.jpl.nasa.gov/pub/naif/toolkit/C/PC_Windows_VisualC_64bit/packages/cspice.zip':
+        '98d60b814b412fa55294aeaaeb7dab46d849cc87a8b709ffe835d08de17625dc',
+    'https://naif.jpl.nasa.gov/pub/naif/toolkit/C/MacM1_OSX_clang_64bit/packages/cspice.tar.Z':
+        '0deae048443e11ca4d093cac651d9785d4f2594631a183d85a3d58949f4d0aa9',
+    'https://naif.jpl.nasa.gov/pub/naif/toolkit/C/MacIntel_OSX_AppleC_64bit/packages/cspice.tar.Z':
+        '6f4980445fee4d363dbce6f571819f4a248358d2c1bebca47e0743eedfe9935e',
+    'https://github.com/openscenegraph/OpenSceneGraph/archive/refs/tags/OpenSceneGraph-3.6.5.tar.gz':
+        'aea196550f02974d6d09291c5d83b51ca6a03b3767e234a8c0e21322927d1e12',
+}
+
+
+def download(url, target, *, expected_sha256=None):
     with urllib.request.urlopen(url, timeout=180) as response, target.open('wb') as out:
         shutil.copyfileobj(response, out)
-    return hashlib.sha256(target.read_bytes()).hexdigest()
+    digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    pinned = expected_sha256 if expected_sha256 is not None else PINNED_DEPENDENCY_SHA256.get(url)
+    if pinned and digest != pinned:
+        target.unlink(missing_ok=True)
+        raise RuntimeError(f'SHA-256 mismatch for {url}: expected {pinned}, got {digest}')
+    return digest
+
+
+def extract_zip_safely(archive, destination):
+    root = destination.resolve()
+    with zipfile.ZipFile(archive) as source:
+        for member in source.infolist():
+            member_path = (root / member.filename).resolve()
+            if member_path != root and root not in member_path.parents:
+                raise RuntimeError(f'Unsafe zip member path in {archive}: {member.filename}')
+        source.extractall(root)
 
 
 def copy_file(source, target):
@@ -92,8 +131,7 @@ def dependencies(target):
         toolkit = 'PC_Windows_VisualC_64bit'
         archive = DEPS / 'cspice.zip'
         receipts['CSPICE'] = download(f'https://naif.jpl.nasa.gov/pub/naif/toolkit/C/{toolkit}/packages/cspice.zip', archive)
-        with zipfile.ZipFile(archive) as source:
-            source.extractall(DEPS)
+        extract_zip_safely(archive, DEPS)
         osg_archive = DEPS / 'osg.tar.gz'
         receipts['OpenSceneGraph'] = download('https://github.com/openscenegraph/OpenSceneGraph/archive/refs/tags/OpenSceneGraph-3.6.5.tar.gz', osg_archive)
         with tarfile.open(osg_archive) as source:
@@ -142,7 +180,7 @@ def dependencies(target):
     return qt, osg, prefix
 
 
-def build(target, qt, osg, prefix, *, extra_options=(), targets=('GmatQt',), python_api=False):
+def build(target, qt, osg, prefix, *, extra_options=(), targets=('GmatQt',), python_api=False, python_version='3.12'):
     build_env = None
     options = ['-DCMAKE_BUILD_TYPE=Release', '-DGMAT_INCLUDE_QT_GUI=ON',
                '-DGMAT_INCLUDE_GUI=OFF', '-DGMAT_QT_BUILD_TESTS=OFF',
@@ -153,14 +191,16 @@ def build(target, qt, osg, prefix, *, extra_options=(), targets=('GmatQt',), pyt
                f'-DCSPICE_DIR={DEPS / "cspice"}',
                f'-DCMAKE_PREFIX_PATH={qt};{osg};{prefix}']
     if python_api:
-        if sys.version_info[:2] != (3, 12):
-            raise RuntimeError('The release Python API must be built with CPython 3.12')
+        tag = python_version_tag(python_version)
+        expected = tuple(int(p) for p in python_version.split('.'))
+        if sys.version_info[:2] != expected:
+            raise RuntimeError(f'The release Python API for {python_version} must be built with CPython {python_version}')
         options += ['-DGMAT_INCLUDE_API=ON', '-DAPI_GENERATE_PYTHON=ON',
-                    '-DAPI_GENERATE_JAVA=OFF', '-DGMAT_PYTHON3_VERSIONS=3.12',
-                    f'-DGMAT_PYTHON312_ROOT_DIR={sys.base_prefix}',
+                    '-DAPI_GENERATE_JAVA=OFF', f'-DGMAT_PYTHON3_VERSIONS={python_version}',
+                    f'-DGMAT_PYTHON{tag}_ROOT_DIR={sys.base_prefix}',
                     f'-DPython3_EXECUTABLE={sys.executable}',
                     '-DPLUGIN_STATION=ON', '-DPLUGIN_ESTIMATION=ON']
-        targets = list(dict.fromkeys([*targets, 'gmat_py312', 'station_py312', 'navigation_py312']))
+        targets = list(dict.fromkeys([*targets, f'gmat_py{tag}', f'station_py{tag}', f'navigation_py{tag}']))
     if target.startswith('windows'):
         options += ['-G', 'Visual Studio 17 2022', '-A', 'x64']
         # gmatdefs.hpp includes Windows headers for every native plugin. Keep
@@ -192,7 +232,7 @@ def production_tree():
     return hashlib.sha256(data).hexdigest()
 
 
-def preserve_native(target, qt, osg, prefix, *, extra_files=(), python_api=False):
+def preserve_native(target, qt, osg, prefix, *, extra_files=(), python_api=False, python_version='3.12'):
     """Retain exact compiled inputs before any subsequent packaging failure."""
     paths = {}
     for root in [REPO / 'application/bin', REPO / 'application/plugins']:
@@ -201,7 +241,7 @@ def preserve_native(target, qt, osg, prefix, *, extra_files=(), python_api=False
                                    path.name in {'GmatQt', 'gmat_startup_qt.txt'}):
                 paths[path.relative_to(REPO).as_posix()] = path
     if python_api:
-        for path in python_api_files():
+        for path in python_api_files(python_version):
             paths[path.relative_to(REPO).as_posix()] = path
     for path in extra_files:
         paths[path.relative_to(REPO).as_posix()] = path
@@ -221,14 +261,14 @@ def preserve_native(target, qt, osg, prefix, *, extra_files=(), python_api=False
                 paths[(arcroot / relative).as_posix()] = path
         prefix = DEPS / 'package-vcpkg'
     metadata = {'platform': target, 'production_tree_sha256': production_tree(),
-        'build_flavor': build_flavor(python_api),
+        'build_flavor': build_flavor(python_api, python_version),
         'python_build': platform.python_version() if python_api else None,
         'source_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
         'qt': str(qt), 'osg': str(osg), 'prefix': str(prefix),
         'file_sha256': {n: hashlib.sha256(p.read_bytes()).hexdigest() for n,p in paths.items()}}
     context = ROOT / 'native-build-context.json'
     context.write_text(json.dumps(metadata, indent=2) + '\n')
-    archive = ROOT / native_filename(target, python_api)
+    archive = ROOT / native_filename(target, python_api, python_version)
     with tarfile.open(archive, 'w:gz', compresslevel=1, dereference=True) as out:
         for name, path in paths.items():
             out.add(path, arcname=name, recursive=False)
@@ -258,8 +298,8 @@ def approved_native_reuse(metadata, target):
             'reason': record['reason'], 'changes': record['changes']}
 
 
-def restore_native(target, python_api=False):
-    archive = ROOT / 'reuse-native' / native_filename(target, python_api)
+def restore_native(target, python_api=False, python_version='3.12'):
+    archive = ROOT / 'reuse-native' / native_filename(target, python_api, python_version)
     if not archive.exists():
         return None
     with tarfile.open(archive) as source:
@@ -270,7 +310,7 @@ def restore_native(target, python_api=False):
             if reuse is None:
                 raise RuntimeError('Saved native inputs differ from the current production source')
             metadata['reviewed_source_reuse'] = reuse
-        assert metadata.get('build_flavor', 'desktop-v1') == build_flavor(python_api)
+        assert metadata.get('build_flavor', 'desktop-v1') == build_flavor(python_api, python_version)
         assert all(m.isfile() and not Path(m.name).is_absolute() and '..' not in Path(m.name).parts
                    for m in source.getmembers())
         source.extractall(REPO, filter='data')
@@ -282,16 +322,16 @@ def restore_native(target, python_api=False):
     return metadata
 
 
-def python_api_files():
+def python_api_files(python_version='3.12'):
     root = REPO / 'application/bin/gmatpy'
-    version = root / '_py312'
+    version = root / f'_py{python_version_tag(python_version)}'
     files = [root / '__init__.py', version / '__init__.py']
     for module in ['gmat', 'station', 'navigation']:
         files.append(version / (module + '_py.py'))
         extensions = [p for p in version.glob('_' + module + '_py*')
                       if p.suffix in {'.so', '.pyd', '.dylib'}]
         if len(extensions) != 1:
-            raise RuntimeError(f'Expected one Python 3.12 {module} extension, found {extensions}')
+            raise RuntimeError(f'Expected one Python {python_version} {module} extension, found {extensions}')
         files.extend(extensions)
     if not all(p.is_file() for p in files):
         raise RuntimeError('The Python API package is incomplete')
@@ -533,13 +573,13 @@ def stage_package(target, qt, osg, prefix):
     payload = ROOT / 'staging' / label
     copy_payload(payload)
     if PYTHON_API:
-        for path in python_api_files():
+        for path in python_api_files(PYTHON_VERSION):
             copy_file(path, payload / 'bin' / path.relative_to(REPO / 'application/bin'))
         compiled = json.loads((ROOT / 'native-build-context.json').read_text())
-        metadata = {'implementation': 'CPython', 'python_version': '3.12',
+        metadata = {'implementation': 'CPython', 'python_version': PYTHON_VERSION,
                     'python_build': compiled.get('python_build'),
                     'architecture': target, 'modules': ['gmat', 'station', 'navigation'],
-                    'build_flavor': build_flavor(True),
+                    'build_flavor': build_flavor(True, PYTHON_VERSION),
                     'source_commit': compiled['source_commit'],
                     'package_source_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()}
         if compiled.get('reviewed_source_reuse'):
@@ -758,29 +798,33 @@ Report Reopened Sat.X Sat.Y Sat.Z Sat.VX Sat.VY Sat.VZ;
 
 
 def main():
-    global PACKAGE_VERSION, PYTHON_API
+    global PACKAGE_VERSION, PYTHON_API, PYTHON_VERSION
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--platform', required=True, choices=['linux-x86_64', 'windows-x64', 'macos-arm64', 'macos-x64'])
     parser.add_argument('--version', help='Release version recorded in the package and artifact name')
     parser.add_argument('--python-api', action=argparse.BooleanOptionalAction, default=False,
-                        help='Include the CPython 3.12 core, station and navigation bindings')
+                        help='Include the CPython 3.12–3.15 core, station and navigation bindings')
+    parser.add_argument('--python-version', choices=SUPPORTED_PYTHON_VERSIONS,
+                        help='CPython major.minor version for --python-api (defaults to running interpreter when supported, else 3.12)')
     args = parser.parse_args()
     target, PACKAGE_VERSION = args.platform, args.version
     PYTHON_API = args.python_api
+    running_py = f'{sys.version_info.major}.{sys.version_info.minor}'
+    PYTHON_VERSION = args.python_version or (running_py if running_py in SUPPORTED_PYTHON_VERSIONS else '3.12')
     if PACKAGE_VERSION and not re.fullmatch(r'[0-9][0-9A-Za-z.\-]*', PACKAGE_VERSION):
         parser.error('Version must contain only numbers, letters, periods and hyphens')
     assert (os.name == 'nt') == target.startswith('windows')
     assert target.startswith('windows') or target.startswith('linux') == sys.platform.startswith('linux')
     LOGS.mkdir(parents=True, exist_ok=True)
     DEPS.mkdir(parents=True, exist_ok=True)
-    restored = restore_native(target, PYTHON_API)
+    restored = restore_native(target, PYTHON_API, PYTHON_VERSION)
     if restored and target.startswith('windows'):
         qt, osg, prefix = (Path(restored[n]) for n in ['qt', 'osg', 'prefix'])
     else:
         qt, osg, prefix = dependencies(target)
     if not restored:
-        build(target, qt, osg, prefix, python_api=PYTHON_API)
-        preserve_native(target, qt, osg, prefix, python_api=PYTHON_API)
+        build(target, qt, osg, prefix, python_api=PYTHON_API, python_version=PYTHON_VERSION)
+        preserve_native(target, qt, osg, prefix, python_api=PYTHON_API, python_version=PYTHON_VERSION)
     payload, executable = stage_package(target, qt, osg, prefix)
     probe(target, payload, executable)
     if sys.platform == 'darwin':

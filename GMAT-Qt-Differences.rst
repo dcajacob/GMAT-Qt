@@ -163,8 +163,9 @@ Python, MCP and packaged plugins
 --------------------------------
 
 The release archives contain the desktop, native libraries, runtime data and
-core, station and navigation Python bindings. The supported API interpreter is
-CPython 3.12 with matching architecture. Python is optional for launching the GUI.
+core, station and navigation Python bindings. The supported API interpreters
+are CPython 3.12, 3.13, 3.14 and 3.15 (standard GIL-enabled builds with
+matching architecture). Python is optional for launching the GUI.
 GMAT MCP uses one installation profile for isolated workers and an opted-in live
 Qt desktop. Launch the desktop with ``--mcp-bridge`` to enable its bridge.
 
